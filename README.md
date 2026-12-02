@@ -1,8 +1,9 @@
 # improved-waddle
 
 Arduino firmware for controlling an Electrolux/AEG hob2hood (fan + light)
-from an **M5Nano H2 (ESP32-H2)** with an M5 IR unit on the Grove port.
-Control via USB serial CLI, or as a Matter device over Thread.
+from an **M5Nano H2 (ESP32-H2)**, using its onboard IR LED and/or an M5 IR
+unit on the Grove port. Control via USB serial CLI, or as a Matter device
+over Thread.
 
 Raw IR codes: see the attached `hob2hood RAW IR Codes` document
 (originally captured with a Broadlink RM4 mini, 38 kHz carrier).
@@ -10,14 +11,26 @@ Raw IR codes: see the attached `hob2hood RAW IR Codes` document
 ## Hardware
 
 - Board: M5Nano H2 — FQBN `m5stack:esp32:m5stack_nano_h2` (m5stack core 3.3.10)
-- Grove port exposes GPIO1 (SCL) and GPIO2 (SDA); the IR unit signal is on
-  **GPIO2** (verified with a phone camera). Switch at runtime with `pin 1`
-  or rebuild with `-DIR_TX_PIN=1`.
+- IR emitters (check either with `ir_led_test` and a phone camera):
+  - **GPIO3**: onboard IR LED
+  - **GPIO2**: M5 IR unit on the Grove port (SDA, white wire; GPIO1 is SCL)
+
+  By default every code is sent on **both** at once, in phase. Pick one at
+  runtime with `pin 3` / `pin 2` (back with `pin both`), or build with
+  `-DIR_TX_PIN=<n>` to drive a single pin from boot.
 - The 38 kHz carrier is **bit-banged manually** — IRremote's LEDC PWM does
-  not modulate on ESP32-H2, the hood ignored those bursts.
+  not modulate on ESP32-H2, the hood ignored those bursts. Both pins are
+  toggled through the GPIO set/clear registers in a single write.
 - Serial: USB CDC, 115200 baud.
 
 ## Build & upload
+
+`arduino-cli.yaml` adds the M5Stack board manager URL; install the core once:
+
+```bash
+arduino-cli --config-file arduino-cli.yaml core update-index
+arduino-cli --config-file arduino-cli.yaml core install m5stack:esp32@3.3.10
+```
 
 ```bash
 # serial-only build (default partition)
@@ -44,8 +57,9 @@ speed1..speed4       fan speed (aliases s1..s4)
 lighton / lightoff   hood light (aliases lon / loff)
 send <cmd> [n] [gap] repeat command n times, gap ms apart
 raw t1 t2 t3 ...     raw mark/space timings in us (38 kHz)
-pin <n>              switch IR output pin (Grove: 1=SCL, 2=SDA)
-status               pin, carrier, command table, Matter state
+pin <n|both>         IR output: 3=onboard LED, 2=Grove IR unit, both (default)
+decommission         wipe Matter pairing + Thread credentials, reboot (Matter build)
+status               IR pins, carrier, command table, Matter/Thread state
 ```
 
 Example: `send speed3 3 300` sends speed 3 three times, 300 ms apart.
@@ -60,3 +74,51 @@ Compiled in with `-DENABLE_MATTER=1` (see build command above). Exposes:
 
 On first boot it prints the manual pairing code and QR URL; commission it
 from your Matter hub over Thread. Serial CLI keeps working in parallel.
+
+The prebuilt ESP32-H2 Matter libraries only log errors, so the sketch prints
+the commissioning milestones itself (`[<ms> ms] Matter: ...` — BLE
+connection, PASE session, Thread role, DNS-SD ready, fail-safe expiry,
+commissioning complete). The timestamps line up with the `E (<ms>) chip[...]`
+error lines.
+
+### Commissioning troubleshooting (iPhone / Home Assistant)
+
+A failed attempt typically looks like this in the log: BLE pairing and the
+Thread join succeed, the controller opens a CASE session over Thread
+(`GetClock_RealTimeMS() ... Falling back`), then nothing until
+`Failsafe timer expired` / `Commissioning failed (attempt 1): 32`, and the
+device rolls back. That means the controller never sent the final
+*CommissioningComplete*. The following errors are harmless and also appear
+in successful pairings:
+
+- `Failed to remove advertised services: 3` / `Failed to finalize service update: 3`
+  — the device isn't on Thread yet when BLE pairing starts
+- `Operational advertising failed: 3` — SRP/DNS-SD not ready right after the
+  Thread join; it is published shortly after
+- `Fail to retrieve data ... err = 586 / 5c3` — controller probing optional
+  attributes or Apple's vendor cluster (`0x1349_FC00`)
+- `Commissioning window is currently not open` — controller revoking a
+  window that is already closed
+
+The Home Assistant app on iOS commissions through Apple's MatterSupport
+framework, which Apple has acknowledged as unreliable for Thread devices
+([Apple Developer Forums](https://developer.apple.com/forums/thread/793998)).
+Ways around it:
+
+1. **Apple Home first, then share** (needs a HomePod mini / Apple TV 4K as
+   Thread border router): add the device in the Home app, then *Accessory
+   settings → Turn On Pairing Mode* to get a setup code. In Home Assistant,
+   add a Matter device, answer that it is already in use by another
+   controller (Apple Home), and enter that code. The Home Assistant
+   host must accept IPv6 route advertisements to reach Apple's Thread network
+   (Home Assistant OS does by default).
+2. **Android phone** with the Home Assistant app: commissions straight into
+   Home Assistant.
+3. **Retrying from the iPhone**: update iOS and the HA app, run *Settings →
+   Companion App → Troubleshooting → Sync Thread credentials*, and before
+   every attempt run `decommission` on the device and remove any leftover
+   entry under iOS *Settings → General → Matter Accessories*.
+
+The firmware uses the test vendor ID `0xFFF1` with test attestation
+certificates, so iOS shows an *Uncertified Accessory* prompt — tap
+*Add Anyway*.

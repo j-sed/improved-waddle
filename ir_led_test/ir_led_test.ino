@@ -3,13 +3,14 @@
  *
  * Drives the IR LED steady ON at boot (visible as a constant glow through a
  * phone camera). Serial commands (115200 baud):
- *   1 / 2   drive IR pin GPIO1 / GPIO2 steady on
- *   b       blink the current pin at 2 Hz (visible blink on camera)
- *   x       IR off
+ *   1 / 2 / 3   drive GPIO1 (Grove SCL) / GPIO2 (Grove SDA, M5 IR unit) /
+ *               GPIO3 (onboard IR LED) steady on
+ *   b           blink the current pin at 2 Hz (visible blink on camera)
+ *   x           IR off
  */
 
 #ifndef IR_PIN
-#define IR_PIN 2   // Grove SDA (white). Use 1 for Grove SCL (yellow).
+#define IR_PIN 2   // Grove SDA (white) = M5 IR unit. 3 = onboard IR LED, 1 = Grove SCL.
 #endif
 
 static uint8_t irPin = IR_PIN;
@@ -20,7 +21,7 @@ void setup() {
   Serial.begin(115200);
   pinMode(irPin, OUTPUT);
   digitalWrite(irPin, HIGH);
-  Serial.printf("IR LED steady ON, pin GPIO%d. Commands: 1, 2, b (blink), x (off)\r\n", irPin);
+  Serial.printf("IR LED steady ON, pin GPIO%d. Commands: 1, 2, 3, b (blink), x (off)\r\n", irPin);
 }
 
 void loop() {
@@ -31,7 +32,8 @@ void loop() {
   }
   while (Serial.available()) {
     char c = (char)Serial.read();
-    if (c == '1' || c == '2') {
+    if (c == '1' || c == '2' || c == '3') {
+      digitalWrite(irPin, LOW);  // previous pin dark
       irPin = c - '0';
       blinkMode = false;
       on = true;
