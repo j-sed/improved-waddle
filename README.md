@@ -5,7 +5,7 @@ from an **M5Nano H2 (ESP32-H2)**, using its onboard IR LED and/or an M5 IR
 unit on the Grove port. Control via USB serial CLI, or as a Matter device
 over Thread.
 
-Raw IR codes: see the attached `hob2hood RAW IR Codes` document
+Raw IR codes: see the `hob2hood RAW IR Codes` GitHub repo: https://github.com/JameZUK/hob2hood-RAW-IR-Codes.
 (originally captured with a Broadlink RM4 mini, 38 kHz carrier).
 
 ## Hardware
