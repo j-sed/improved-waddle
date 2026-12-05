@@ -81,7 +81,54 @@ connection, PASE session, Thread role, DNS-SD ready, fail-safe expiry,
 commissioning complete). The timestamps line up with the `E (<ms>) chip[...]`
 error lines.
 
-### Commissioning troubleshooting (iPhone / Home Assistant)
+### Home Assistant: allow test certificates (required)
+
+The firmware uses the Matter SDK's built-in **test** attestation certificate
+(vendor ID `0xFFF1`, product ID `0x8000`). Apple Home accepts it after an
+*Uncertified Accessory* prompt (*Add Anyway*). Home Assistant's Matter Server
+(matter.js, app 9.0 and later) does **not** trust test certificates by
+default, so both sharing from Apple Home and adding through the Home
+Assistant app fail until you allow them:
+
+1. *Settings → Apps* (formerly Add-ons) *→ Matter Server → Configuration*
+2. Turn on **`enable_test_net_dcl`** (default off). It adds trust for
+   certificates in the CSA test registry; existing devices are unaffected.
+   While debugging, also set `log_level` to `debug`.
+3. Save and **restart** the Matter Server, then pair again.
+
+This can't be avoided in firmware: a controller in its default mode only
+accepts devices whose certificate chain ends at a production root registered
+with the CSA and that carry a CSA-signed certification declaration, which
+only certified products have.
+
+### Pairing with Home Assistant
+
+1. **Apple Home first, then share (most reliable on an iPhone)**: add the
+   device in the Home app, then *Accessory settings → Turn On Pairing Mode*
+   to get a setup code. In the Home Assistant app go to *Settings →
+   Connectivity → Matter → Add device → "Yes. It's already in use."*, choose
+   Apple Home and enter that code. The device stays in Apple Home as well.
+   Codes expire, so generate a fresh one for each attempt.
+2. **Home Assistant app on iOS, fresh device**: *Settings → Connectivity →
+   Matter → Add device → "No. It's new."*. The app commissions through
+   Apple's MatterSupport framework, which Apple has acknowledged as
+   unreliable for Thread devices
+   ([Apple Developer Forums](https://developer.apple.com/forums/thread/793998)).
+   If it fails: update iOS and the app, run *Settings → Companion App →
+   Troubleshooting → Sync Thread credentials*, and before every attempt run
+   `decommission` on the device and remove any leftover entry under iOS
+   *Settings → General → Matter Accessories*.
+3. **Android phone** with the Home Assistant app: commissions straight into
+   Home Assistant.
+
+All of these need the Home Assistant host to reach the Thread network over
+IPv6 (it must accept the border routers' route advertisements; Home
+Assistant OS does by default). If pairing still fails, the Matter Server log
+(*Apps → Matter Server → Log*) says why: attestation / PAA / DAC errors mean
+test certificates are still not trusted; PASE timeouts or "network
+unreachable" point to IPv6 routing.
+
+### Reading the device log
 
 A failed attempt typically looks like this in the log: BLE pairing and the
 Thread join succeed, the controller opens a CASE session over Thread
@@ -99,26 +146,5 @@ in successful pairings:
   attributes or Apple's vendor cluster (`0x1349_FC00`)
 - `Commissioning window is currently not open` — controller revoking a
   window that is already closed
-
-The Home Assistant app on iOS commissions through Apple's MatterSupport
-framework, which Apple has acknowledged as unreliable for Thread devices
-([Apple Developer Forums](https://developer.apple.com/forums/thread/793998)).
-Ways around it:
-
-1. **Apple Home first, then share** (needs a HomePod mini / Apple TV 4K as
-   Thread border router): add the device in the Home app, then *Accessory
-   settings → Turn On Pairing Mode* to get a setup code. In Home Assistant,
-   add a Matter device, answer that it is already in use by another
-   controller (Apple Home), and enter that code. The Home Assistant
-   host must accept IPv6 route advertisements to reach Apple's Thread network
-   (Home Assistant OS does by default).
-2. **Android phone** with the Home Assistant app: commissions straight into
-   Home Assistant.
-3. **Retrying from the iPhone**: update iOS and the HA app, run *Settings →
-   Companion App → Troubleshooting → Sync Thread credentials*, and before
-   every attempt run `decommission` on the device and remove any leftover
-   entry under iOS *Settings → General → Matter Accessories*.
-
-The firmware uses the test vendor ID `0xFFF1` with test attestation
-certificates, so iOS shows an *Uncertified Accessory* prompt — tap
-*Add Anyway*.
+- `Failed to advertise commissionable node: 3` at boot — same as above, the
+  device isn't on Thread yet (it advertises over BLE instead)
